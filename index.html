@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#00649c">
+<meta name="robots" content="noindex">
+<title>Quiz della cantina · RemaTarlazzi</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{font:17px/1.4 -apple-system,"Segoe UI",Roboto,system-ui,sans-serif;background:#f4f7fa;color:#14232e;display:flex;flex-direction:column}
+header{background:#00649c;color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;font-weight:700}
+header small{font-weight:600;opacity:.85}
+main{flex:1;display:flex;flex-direction:column;padding:16px;gap:12px;max-width:560px;width:100%;margin:0 auto}
+h1{font-size:26px;line-height:1.15;margin:8px 0 0}
+p{margin:0}
+.muted{color:#56646e;font-size:15px}
+input{font:inherit;font-size:18px;padding:14px;border-radius:12px;border:2px solid #c5d0d8;width:100%;background:#fff}
+input.cod{text-transform:uppercase;letter-spacing:.2em;font-weight:800;font-size:24px;text-align:center}
+input:focus{outline:none;border-color:#00649c}
+label{font-weight:700;font-size:15px;display:flex;flex-direction:column;gap:6px}
+.btn{min-height:54px;border-radius:14px;border:0;background:#00649c;color:#fff;font:inherit;font-weight:800;font-size:19px;cursor:pointer;width:100%}
+.btn:disabled{opacity:.5}
+.risp{flex:1;display:grid;grid-template-rows:repeat(4,1fr);gap:10px;min-height:340px}
+.risp button{border:0;border-radius:16px;color:#fff;font:inherit;font-weight:700;font-size:17px;display:flex;align-items:center;gap:14px;padding:10px 16px;text-align:left;cursor:pointer;line-height:1.2}
+.risp button i{font-style:normal;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.28);display:flex;align-items:center;justify-content:center;flex:none;font-weight:800;font-size:20px}
+.A{background:#00649c}.B{background:#e30613}.C{background:#e0a800;color:#1b1b1b!important}.D{background:#3e8e1f}
+.box{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:8px;border-radius:18px;color:#fff;padding:20px;min-height:300px}
+.ok{background:#2e7d32}.no{background:#c62828}.wait{background:#0b3a5c}
+.box b{font-size:32px;line-height:1.1}.box span{font-size:18px}
+.bar{height:6px;border-radius:3px;background:#d3dce3;overflow:hidden}.bar i{display:block;height:100%;background:#00649c;width:100%}
+.err{background:#fde2e2;color:#b3261e;border-radius:10px;padding:10px 12px;font-size:15px}
+.net{position:fixed;left:12px;right:12px;bottom:12px;background:#5c4600;color:#fff;border-radius:10px;padding:10px 12px;font-size:15px;text-align:center}
+button{touch-action:manipulation}
+:focus-visible{outline:3px solid #ffed00;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header><span>Quiz della cantina</span><small id="chi"></small></header>
+<main id="m" aria-live="polite"><p class="muted">Caricamento…</p></main>
+<p class="net" id="net" hidden>Connessione persa, riprovo…</p>
+<script>
+(function(){
+  // database cloud del Progetto Scuole 2027 (chiave pubblica: i permessi li fa il database, supabase/04_quiz.sql)
+  var URL_DB="https://iymftqhwfiumztekmgpb.supabase.co", CHIAVE="sb_publishable_3xlrFKLc7RYpWQPuXJum1Q_unz9BCes";
+  try{var q=new URLSearchParams(location.search);if(q.get("db")){URL_DB=q.get("db");CHIAVE=q.get("k")||CHIAVE;}}catch(e){}   // solo per le prove
+  var m=document.getElementById("m"),chi=document.getElementById("chi"),net=document.getElementById("net");
+  var L="ABCD",S=null,tm=null,arrivo=0,poll=null,inviata={};
+  var codice=((new URLSearchParams(location.search)).get("c")||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6);
+  function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){return null;}}
+  var token=codice?ls("cantina_quiz_"+codice):null;
+  function esc(t){return String(t).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+  function rpc(fn,args){
+    return fetch(URL_DB+"/rest/v1/rpc/"+fn,{method:"POST",headers:{apikey:CHIAVE,"Content-Type":"application/json"},body:JSON.stringify(args),cache:"no-store"})
+      .then(function(r){if(!r.ok)throw new Error("http "+r.status);net.hidden=true;return r.json();})
+      .catch(function(e){net.hidden=false;throw e;});
+  }
+  // ------------------------------------------------ ingresso
+  function ingresso(err){
+    clearInterval(poll);clearInterval(tm);chi.textContent="";
+    var n=ls("cantina_quiz_nome")||"";
+    m.innerHTML='<h1>Entra nel quiz</h1>'+
+      (codice?'':'<label>Codice (sullo schermo)<input id="cd" class="cod" maxlength="6" autocomplete="off" autocapitalize="characters"></label>')+
+      '<label>Il tuo nome<input id="nm" maxlength="18" autocomplete="off" value="'+esc(n)+'" placeholder="Nome"></label>'+
+      '<button class="btn" id="go" type="button">Entra</button><p class="err" id="er" '+(err?'':'hidden')+'>'+esc(err||"")+'</p>'+
+      '<p class="muted">Il nome compare in classifica sullo schermo.</p>';
+    var go=document.getElementById("go"),nm=document.getElementById("nm");
+    function entra(){
+      var cd=document.getElementById("cd"); if(cd)codice=cd.value.toUpperCase().replace(/[^A-Z0-9]/g,"");
+      var nome=nm.value.trim(); if(!codice||codice.length<6){mostraErr("Scrivi il codice di 6 caratteri che vedi sullo schermo");return;} if(!nome){mostraErr("Scrivi il tuo nome");return;}
+      go.disabled=true; ls("cantina_quiz_nome",nome);
+      rpc("quiz_entra",{codice:codice,nome:nome,token:ls("cantina_quiz_"+codice)||null}).then(function(r){
+        if(r.errore){go.disabled=false;mostraErr(r.errore);return;}
+        token=r.token; ls("cantina_quiz_"+codice,token);
+        try{history.replaceState(null,"","?c="+codice);}catch(e){}
+        avvia();
+      }).catch(function(){go.disabled=false;mostraErr("Non riesco a collegarmi: controlla che il telefono abbia internet.");});
+    }
+    go.onclick=entra; nm.onkeydown=function(e){if(e.key==="Enter")entra();};
+    (document.getElementById("cd")||nm).focus();
+  }
+  function mostraErr(t){var e=document.getElementById("er");if(e){e.textContent=t;e.hidden=false;}}
+  // ------------------------------------------------ partita
+  function rispondi(a){
+    if(!S||S.fase!=="domanda"||S.risposta!=null)return; S.risposta=a; inviata[S.i]=a; disegna();
+    if(navigator.vibrate)try{navigator.vibrate(30);}catch(e){}
+    rpc("quiz_rispondi",{token:token,domanda:S.i,risposta:a}).catch(function(){ /* riprova al prossimo giro */ setTimeout(function(){if(S&&S.fase==="domanda"&&S.i in inviata)rpc("quiz_rispondi",{token:token,domanda:S.i,risposta:inviata[S.i]}).catch(function(){});},1000); });
+  }
+  function aggiorna(){
+    if(!token)return;
+    rpc("quiz_stato",{token:token}).then(function(n){
+      if(n.fase==="chiuso"){ls("cantina_quiz_"+codice,null);token=null;S=null;m.innerHTML='<div class="box wait"><b>Quiz chiuso</b><span>Grazie per aver giocato!</span></div><button class="btn" type="button" id="altro">Entra in un altro quiz</button>';
+        clearInterval(poll);document.getElementById("altro").onclick=function(){codice="";try{history.replaceState(null,"","?");}catch(e){}ingresso();};return;}
+      if(n.fase==="domanda"&&n.risposta==null&&inviata[n.i]!=null)n.risposta=inviata[n.i];   // risposta inviata ma non ancora registrata
+      var cambia=!S||S.fase!==n.fase||S.i!==n.i||S.risposta!==n.risposta||S.nome!==n.nome||JSON.stringify(S.p)!==JSON.stringify(n.p);
+      S=n;arrivo=Date.now(); if(cambia)disegna();
+    }).catch(function(){});
+  }
+  function avvia(){clearInterval(poll);aggiorna();poll=setInterval(aggiorna,1000);}
+  function disegna(){
+    clearInterval(tm); if(!S)return;
+    var io=S.p&&S.p[S.io], punti=io?io[0]:0, pos=io?io[3]+"° posto su "+S.tot:"";
+    chi.textContent=S.nome+(io?" · "+punti+" pt":"");
+    if(S.fase==="ingresso"){m.innerHTML='<div class="box wait"><b>Ci sei, '+esc(S.nome)+'!</b><span>Guarda lo schermo: il quiz parte tra poco.</span></div>';return;}
+    if(S.fase==="domanda"){
+      if(S.risposta!=null){m.innerHTML='<p class="muted">Domanda '+(S.i+1)+' di '+S.n+'</p><div class="box wait"><b>Risposta '+L[S.risposta]+' inviata</b><span>Aspetta che rispondano gli altri</span></div>';return;}
+      if(!S.r){m.innerHTML='<div class="box wait"><b>Guarda lo schermo</b></div>';return;}
+      m.innerHTML='<p class="muted">Domanda '+(S.i+1)+' di '+S.n+' · leggi la domanda sullo schermo</p><div class="bar"><i id="br"></i></div><div class="risp">'+S.r.map(function(r,j){return '<button type="button" class="'+L[j]+'" data-a="'+j+'"><i>'+L[j]+'</i><span>'+esc(r)+'</span></button>';}).join("")+'</div>';
+      [].forEach.call(m.querySelectorAll("[data-a]"),function(b){b.onclick=function(){rispondi(+b.getAttribute("data-a"));};});
+      var tot=S.restano,br=document.getElementById("br"),t0=arrivo;
+      tm=setInterval(function(){var r=Math.max(0,tot-(Date.now()-t0));if(br)br.style.width=(tot?r/Math.max(tot,1)*100:0)+"%";},200);return;}
+    if(S.fase==="risultati"){
+      var risposto=inviata[S.i]!=null||S.risposta!=null;
+      if(!io||!risposto){m.innerHTML='<div class="box no"><b>Tempo scaduto</b><span>La risposta giusta era la '+(S.ok!=null?L[S.ok]:"")+'</span><span>'+pos+'</span></div>';return;}
+      m.innerHTML='<div class="box '+(io[2]?"ok":"no")+'"><b>'+(io[2]?"Giusto!":"Sbagliato")+'</b><span>'+(io[2]?"+"+io[1]+" punti":"La risposta giusta era la "+L[S.ok])+'</span><span>'+pos+'</span></div>';return;}
+    if(S.fase==="classifica"){m.innerHTML='<div class="box wait"><b>'+pos+'</b><span>'+punti+' punti</span><span>Prossima domanda in arrivo</span></div>';return;}
+    if(S.fase==="podio"){var p3=io&&io[3]<=3;m.innerHTML='<div class="box '+(p3?"ok":"wait")+'"><b>'+pos+'</b><span>'+punti+' punti</span><span>'+(p3?"Sei sul podio!":"Bravo, alla prossima!")+'</span></div>';}
+  }
+  if(token)avvia(); else ingresso();
+})();
+</script>
+</body>
+</html>
